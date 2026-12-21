@@ -1,0 +1,60 @@
+rules_version = '2';
+// Froçaí ERP database rules.
+// Only people who have an active user record can read or write anything.
+// Recipes and finance records can be read only by the Owner and the Operations Manager.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function profPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function ok()     { return signedIn() && exists(profPath()) && get(profPath()).data.active == true; }
+    function role()   { return get(profPath()).data.role; }
+    function mgr()    { return ok() && (role() == 'owner' || role() == 'ops_manager'); }
+    function owner()  { return ok() && role() == 'owner'; }
+    function claimPath() { return /databases/$(database)/documents/meta/owner_claimed; }
+
+    // People. The very first Owner can create their own record once (the claim); after that only an Owner adds people.
+    match /users/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow read: if ok();
+      allow create: if owner()
+        || (signedIn() && request.auth.uid == uid
+            && request.resource.data.role == 'owner' && request.resource.data.active == true
+            && !exists(claimPath()) && existsAfter(claimPath()));
+      allow update: if owner()
+        || (ok() && request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin']));
+      allow delete: if owner();
+    }
+
+    match /meta/{id} {
+      allow get: if id == 'owner_claimed' && signedIn();
+      allow read: if ok();
+      allow create: if (ok() && id != 'owner_claimed')
+        || (id == 'owner_claimed' && signedIn() && !exists(claimPath())
+            && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner');
+      allow update, delete: if ok() && id != 'owner_claimed';
+    }
+
+    // Confidential: recipes and finance
+    match /recipes/{id}  { allow read, write: if mgr(); }
+    match /expenses/{id} { allow read, write: if mgr(); }
+    match /payments/{id} { allow read: if mgr(); allow create: if ok(); allow update, delete: if mgr(); }
+    match /invoices/{id} { allow read: if mgr(); allow create: if ok(); allow update, delete: if mgr(); }
+    match /audit/{id}    { allow read: if mgr(); allow create: if ok(); }
+
+    // The stock ledger only grows. Only an Owner can correct or remove entries.
+    match /txns/{id} { allow read, create: if ok(); allow update, delete: if owner(); }
+
+    // Team chat and attached files
+    match /chat/{id}  { allow read, create, update: if ok(); allow delete: if owner(); }
+    match /files/{id} { allow read, create: if ok(); }
+
+    // Everything else the team works with
+    match /{col}/{id} {
+      allow read, write: if ok() && col in ['items','locations','suppliers','pos','transfers',
+        'products','sales','waste','counts','prods','events','imports'];
+    }
+  }
+}
