@@ -867,7 +867,7 @@ function settingsCard(st){
    await put('meta',Object.assign({},settings(),{id:'settings',foodCostTarget:n('#sTgt')||30,expiryDays:n('#sExp')||3,commission:{talabat:n('#sTal')||0,rabbit:n('#sRab')||0},cardFee:n('#sCard')||0,cardShare:n('#sCardSh')==null?100:n('#sCardSh'),recurring:rec.filter(r=>r.name||r.amount)}));
    await logA('Settings saved','');render();toast(t('Saved'))},'dark')))}
 
-const TEAM_HIDDEN=['recipes','finance','audit','integrations','sales'];
+const TEAM_HIDDEN=['recipes','finance','audit','integrations','sales','events'];
 function navOk(p){if(!CU)return false;if(p==='users')return CU.role==='owner';if(CU.role==='ops_team')return !TEAM_HIDDEN.includes(p);return true}
 
 document.addEventListener('click',e=>{if(e.target.closest&&(e.target.closest('#scrim')))document.body.classList.remove('menu');if(e.target.closest&&e.target.closest('#mmenu'))document.body.classList.toggle('menu')});

@@ -40,6 +40,7 @@ service cloud.firestore {
     // Confidential: recipes and finance
     match /recipes/{id}  { allow read, write: if mgr(); }
     match /sales/{id}    { allow read, write: if mgr(); }
+    match /events/{id}   { allow read, write: if mgr(); }
     match /imports/{id}  { allow read, write: if mgr(); }
     match /expenses/{id} { allow read, write: if mgr(); }
     match /payments/{id} { allow read: if mgr(); allow create: if ok(); allow update, delete: if mgr(); }
@@ -80,7 +81,7 @@ service cloud.firestore {
     // Everything else the team works with
     match /{col}/{id} {
       allow read, write: if ok() && col in ['items','locations','suppliers','pos','transfers',
-        'products','waste','counts','prods','events'];
+        'products','waste','counts','prods'];
     }
   }
 }
