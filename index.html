@@ -483,7 +483,7 @@ function vStock(){
  const locs=arr('locations').filter(l=>locSeen(l.id));
  if(F.stockTab==='balances'){
   const q=h('input',{type:'search',placeholder:t('Search items'),value:F.itemQ,oninput:e=>{F.itemQ=e.target.value;clearTimeout(F.qt);F.qt=setTimeout(render,250)},'aria-label':t('Search items')});
-  const items=arr('items').filter(i=>(i.name+' '+(i.sku||'')).toLowerCase().includes(F.itemQ.toLowerCase())).filter(i=>F.stockGroup==='all'||catGroup(itemCat(i))===F.stockGroup).sort((a,b)=>ITEM_CATS.indexOf(itemCat(a))-ITEM_CATS.indexOf(itemCat(b))||a.name.localeCompare(b.name));
+  const items=arr('items').filter(i=>!i.nostock).filter(i=>(i.name+' '+(i.sku||'')).toLowerCase().includes(F.itemQ.toLowerCase())).filter(i=>F.stockGroup==='all'||catGroup(itemCat(i))===F.stockGroup).sort((a,b)=>ITEM_CATS.indexOf(itemCat(a))-ITEM_CATS.indexOf(itemCat(b))||a.name.localeCompare(b.name));
   const cols=[{h:'Item',f:i=>i.name},{h:'Category',f:i=>catLabel(itemCat(i))}].concat(locs.map(l=>({h:l.name,raw:1,num:1,f:i=>{const v=qtyAt(i.id,l.id);return v?num(v):'-'}}))).concat([teamOnly()?null:{h:'In transit',num:1,f:i=>{const v=qtyAt(i.id,TRANSIT);return v?num(v):'-'}},{h:'Unit',f:i=>i.unit},{fin:1,h:'Value',num:1,f:i=>egp(locs.reduce((s,l)=>s+qtyAt(i.id,l.id),0)*itemCost(i.id)+qtyAt(i.id,TRANSIT)*itemCost(i.id))},{h:'Status',f:i=>{if(i.active===false)return pill('Inactive');if(i.home&&i.reorder!=null&&locSeen(i.home)&&qtyAt(i.id,i.home)<=i.reorder)return pill('Reorder','warn');return pill('OK','good')}}].filter(Boolean)).filter(c=>!(c.fin&&!can.finance()));
   const gsel=selectEl(F.stockGroup,[['all','All groups']].concat([...new Set(ITEM_CATS.map(catGroup))].map(g=>[g,g])),v=>{F.stockGroup=v;render()});
   body=h('div',null,h('div',{class:'filters'},q,gsel),h('div',{class:'tw'},h('table',null,h('thead',null,h('tr',null,cols.map(c=>h('th',{class:c.num?'num':''},c.raw?c.h:t(c.h))))),h('tbody',null,balRows(items,cols)))));
@@ -709,7 +709,7 @@ async function postConsumption(){
  const plan=[],done=[],skip=[];
  for(const s of lines){const p=S.products[s.product];const r=p&&S.recipes[p.recipe];if(!r){skip.push(s);continue}
   const use=consumeProduct(r,s.qty,s.size,{});let cost=0;
-  for(const item of Object.keys(use)){const rows=planOut('SALE_CONSUMPTION',item,s.branch,use[item],{src:s.id,srcType:'sale',allowNeg:true,note:prodName(s.product)+' x'+s.qty+' '+s.date});rows.forEach(o=>cost+=-o.qty*(o.cost||itemCost(item)));plan.push(...rows)}
+  for(const item of Object.keys(use)){if(S.items[item]&&S.items[item].nostock){cost+=use[item]*itemCost(item);continue}const rows=planOut('SALE_CONSUMPTION',item,s.branch,use[item],{src:s.id,srcType:'sale',allowNeg:true,note:prodName(s.product)+' x'+s.qty+' '+s.date});rows.forEach(o=>cost+=-o.qty*(o.cost||itemCost(item)));plan.push(...rows)}
   s.cost=cost;done.push(s)}
  await commit(plan);for(const s of done){s.posted=true;await put('sales',s)}
  await logA('Sales consumption posted',done.length+' lines'+(skip.length?', '+skip.length+' without recipe':''));render();
