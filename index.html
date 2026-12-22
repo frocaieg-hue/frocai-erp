@@ -1551,6 +1551,9 @@ window.__onAuth=function(u){
 window.__onFile=()=>renderSoon();
 window.__onWriteError=e=>{SYNC='error';toast(e&&e.code==='permission-denied'?t('You do not have permission for that.'):t('Could not save. Check your connection and try again.'));renderSoon()};
 let LOGGED=null;
+const LOGIN_DOMAIN='@frocai-erp.web.app';
+const toLogin=v=>{v=normUser(v);return v.includes('@')?v:v+LOGIN_DOMAIN};
+const isSyn=e=>String(e||'').endsWith(LOGIN_DOMAIN);
 function authSync(){
  const fu=window.__fbUser;
  if(!fu){CU=null;return}
@@ -1593,20 +1596,20 @@ function vLogin(){
     h('div',{style:'margin-top:12px'},h('button',{class:'btn pri',type:'button',id:'lgClaim',onclick:async()=>{if(!nm.value.trim())return showErr(t('Enter your name.'));try{await window.__auth.claimOwner(nm.value.trim());F.claimed=true;LOADED=new Set();setTimeout(()=>{LOADED=new Set(COLS);renderSoon()},6000);render()}catch(e){showErr(authMsg(e))}}},t('Create owner account')))])}
   return authCard([h('h1',null,t('No access yet')),h('p',null,t('You are signed in as')+' '+(fu.email||'')+'. '+t('Ask an Owner to add you in Users, then sign in again.')),h('button',{class:'btn',type:'button',onclick:()=>signOut()},t('Sign out'))])}
  /* not signed in */
- const un=h('input',{id:'lgUser',name:'username',type:'email',autocomplete:'username',autocapitalize:'none',autocorrect:'off',spellcheck:false,inputmode:'email'}),pw=h('input',{id:'lgPw',name:'password',type:'password',autocomplete:'current-password'});
+ const un=h('input',{id:'lgUser',name:'username',type:'text',autocomplete:'username',autocapitalize:'none',autocorrect:'off',spellcheck:false}),pw=h('input',{id:'lgPw',name:'password',type:'password',autocomplete:'current-password'});
  const rem=h('input',{type:'checkbox',id:'lgRem',checked:true,style:'width:auto;min-height:0'});
  const goBtn=h('button',{class:'btn pri',id:'lgGo',type:'submit'},t('Sign in'));
  async function go(){
   err.style.display='none';
   if(Date.now()<AUTH.lock)return showErr(t('Too many attempts. Wait a moment and try again.'));
-  if(!un.value.trim()||!pw.value)return showErr(t('Enter your email and password.'));
+  if(!un.value.trim()||!pw.value)return showErr(t('Enter your username and password.'));
   goBtn.disabled=true;
-  try{await window.__auth.signIn(normUser(un.value),pw.value,rem.checked);AUTH.fail=0}
+  try{await window.__auth.signIn(toLogin(un.value),pw.value,rem.checked);AUTH.fail=0}
   catch(e){AUTH.fail++;if(AUTH.fail>=5){AUTH.lock=Date.now()+30000;AUTH.fail=0}showErr(authMsg(e));goBtn.disabled=false}}
- const forgot=h('button',{class:'btn',type:'button',onclick:async()=>{if(!un.value.trim())return showErr(t('Type your email first.'));try{await window.__auth.sendReset(normUser(un.value));toast(t('If this email has an account, a reset link is on its way.'))}catch(e){showErr(authMsg(e))}}},t('Forgot password'));
+ const forgot=h('button',{class:'btn',type:'button',onclick:async()=>{if(!un.value.trim())return showErr(t('Type your username first.'));if(!normUser(un.value).includes('@'))return showErr(t('Ask the Owner to reset your password.'));try{await window.__auth.sendReset(normUser(un.value));toast(t('If this email has an account, a reset link is on its way.'))}catch(e){showErr(authMsg(e))}}},t('Forgot password'));
  const card=h('form',{class:'card',style:'max-width:420px;margin:40px auto',autocomplete:'on',onsubmit:e=>{e.preventDefault();go()}},
-  h('h1',null,t('Sign in')),h('p',{class:'muted'},t('Enter your email and password.')),
-  h('div',{class:'frm',style:'grid-template-columns:1fr'},h('label',null,t('Email'),un),h('label',null,t('Password'),pw)),err,
+  h('h1',null,t('Sign in')),h('p',{class:'muted'},t('Enter your username and password.')),
+  h('div',{class:'frm',style:'grid-template-columns:1fr'},h('label',null,t('Username'),un),h('label',null,t('Password'),pw)),err,
   h('label',{style:'display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:500'},rem,t('Keep me signed in on this device')),
   h('div',{style:'margin-top:12px;display:flex;gap:10px;flex-wrap:wrap'},goBtn,forgot));
  return card}
@@ -1616,31 +1619,34 @@ function changePwForm(u,own){
    if(!pwOk(v.p1))throw new Error(t('The password must be at least 8 characters.'));if(v.p1!==v.p2)throw new Error(t('The two passwords do not match.'));
    try{await window.__auth.changePassword(v.old||'',v.p1)}catch(e){throw new Error(authMsg(e))}
    await logA('Password changed',u.username);toast(t('Password saved'));render()},'Save password');return}
+ if(isSyn(u.authEmail)||!String(u.username).includes('@')){toast(t('This user signs in with a username, so there is no reset email. Deactivate the user and add them again with a new username and password.'));return}
  formModal(t('Send reset email')+': '+u.name,[],async()=>{
   try{await window.__auth.sendReset(u.username)}catch(e){throw new Error(authMsg(e))}
   await logA('Password reset email sent',u.username);toast(t('Reset email sent to')+' '+u.username);render()},'Send email')}
 function userForm(u){
  const e=u||{};
  const f=[{k:'name',label:'Full name',val:e.name,full:1}];
- if(!u)f.push({k:'username',label:'Email',val:'',full:1});
+ if(!u)f.push({k:'username',label:'Username',val:'',full:1});
  f.push({k:'role',label:'Role',type:'select',opts:Object.keys(ROLE_NAME).map(k=>[k,ROLE_NAME[k]]),val:e.role||'ops_team'});
  if(!u)f.push({k:'p1',label:'Temporary password',type:'password'});
  formModal(u?'Edit user':'New user',f,async v=>{
   if(!v.name.trim())throw new Error(t('Enter a name.'));
   if(u){if(u.role==='owner'&&v.role!=='owner'&&arr('users').filter(x=>x.role==='owner'&&x.active!==false).length<2)throw new Error(t('There must be at least one active Owner.'));
    Object.assign(u,{name:v.name.trim(),role:v.role});await put('users',u);await logA('User edited',u.username)}
-  else{const em=normUser(v.username);if(!/^\S+@\S+\.\S+$/.test(em))throw new Error(t('Enter a valid email address.'));
+  else{const un=normUser(v.username);
+   if(!/^[a-z0-9._-]{3,30}$/.test(un)&&!/^\S+@\S+\.\S+$/.test(un))throw new Error(t('Username: 3 to 30 letters, numbers, dot, dash or underscore, no spaces.'));
    if(!pwOk(v.p1))throw new Error(t('The password must be at least 8 characters.'));
-   if(arr('users').some(x=>x.username===em))throw new Error(t('This email is already used.'));
-   let id;try{id=await window.__auth.createUser(em,v.p1)}catch(er){throw new Error(authMsg(er))}
-   await put('users',{id,name:v.name.trim(),username:em,role:v.role,active:true,created:nowIso()});await logA('User created',em+' ('+v.role+')')}
+   if(arr('users').some(x=>x.username===un))throw new Error(t('This username is already used.'));
+   const em=toLogin(un);
+   let id;try{id=await window.__auth.createUser(em,v.p1)}catch(er){throw new Error(/email-already/.test(er&&er.code)?t('This username is already used.'):authMsg(er))}
+   await put('users',{id,name:v.name.trim(),username:un,authEmail:em,role:v.role,active:true,created:nowIso()});await logA('User created',un+' ('+v.role+')')}
   render()})}
 function vUsers(){
  if(CU.role!=='owner')return h('div',{class:'note'},t('Only an Owner can manage users.'));
  const rows=arr('users').sort((a,b)=>a.name.localeCompare(b.name));
- return h('div',null,head('Users',t('Who can sign in, and what they can do. Only an Owner can add users. Give new people their email and temporary password; they can change it themselves.'),[btn('New user',()=>userForm(),'pri')]),
-  table([{h:'Name',f:u=>u.name},{h:'Email',f:u=>u.username},{h:'Role',f:u=>t(ROLE_NAME[u.role])},{h:'Status',f:u=>pill(u.active===false?'Inactive':'Active',u.active===false?'bad':'good')},{h:'Last sign-in',f:u=>u.lastLogin?u.lastLogin.slice(0,16).replace('T',' '):'-'},
-   {h:'',f:u=>h('div',{class:'actions'},btn('Edit',()=>userForm(u)),btn('Send reset email',()=>changePwForm(u,false)),btn(u.active===false?'Activate':'Deactivate',()=>userToggle(u)))}],rows),
+ return h('div',null,head('Users',t('Who can sign in, and what they can do. Only an Owner can add users. Give new people their username and temporary password; they can change it themselves.'),[btn('New user',()=>userForm(),'pri')]),
+  table([{h:'Name',f:u=>u.name},{h:'Username',f:u=>u.username},{h:'Role',f:u=>t(ROLE_NAME[u.role])},{h:'Status',f:u=>pill(u.active===false?'Inactive':'Active',u.active===false?'bad':'good')},{h:'Last sign-in',f:u=>u.lastLogin?u.lastLogin.slice(0,16).replace('T',' '):'-'},
+   {h:'',f:u=>h('div',{class:'actions'},btn('Edit',()=>userForm(u)),btn('Reset password',()=>changePwForm(u,false)),btn(u.active===false?'Activate':'Deactivate',()=>userToggle(u)))}],rows),
   h('div',{class:'note',style:'margin-top:12px'},t('Roles: Owners and the Operations Manager approve orders, transfers, waste and counts and see finance. The Operations Team records work but cannot approve, and cannot see recipes or finance.')),
   backupCard())}
 /* ===== Arabic strings ===== */
@@ -1732,6 +1738,7 @@ AR['Marketing']='التسويق';
 {const N={'Appearance':'المظهر','Light':'فاتح','Auto':'تلقائي','Dark':'داكن'};for(const k in N)if(!(k in AR))AR[k]=N[k]}
 {const N={'Team chat': 'محادثة الفريق', "No messages yet. Post a photo of today's inventory, receiving or waste sheet and Claude will read it and prepare the update. You can also write messages to the team, or ask Claude with @claude.": 'لا توجد رسائل بعد. ارفع صورة جرد اليوم أو شيت الاستلام أو الهالك وسيقرؤه Claude ويجهّز التحديث. يمكنك أيضاً مراسلة الفريق أو سؤال Claude بكتابة @claude.', 'Everyone posts here. Photos of the daily inventory, receiving and waste sheets are read by Claude, checked by you, and turned into updates.': 'الجميع يرسل هنا. صور شيتات الجرد اليومي والاستلام والهالك يقرؤها Claude وتراجعها أنت ثم تتحول إلى تحديثات.', 'Message the team, or add a note to the photo…': 'اكتب للفريق أو أضف ملاحظة على الصورة…', 'Message': 'رسالة', 'Send': 'إرسال', 'Take a photo': 'التقاط صورة', 'Choose photos': 'اختيار صور', 'Photo': 'صورة', 'is reading…': 'يقرأ الشيت…', 'On the sheet': 'على الشيت', 'pick item': 'اختر الصنف', 'unit': 'وحدة', 'Unit': 'الوحدة', 'System now': 'بالنظام الآن', 'Stock count (update inventory)': 'جرد (تحديث المخزون)', 'Receiving (goods in)': 'استلام (بضاعة واردة)', 'Waste': 'هالك', 'Update the system': 'تحديث النظام', 'Send for approval': 'إرسال للاعتماد', 'Dismiss': 'تجاهل', 'Applied by': 'نُفذ بواسطة', 'Dismissed by': 'تم التجاهل بواسطة', 'Stock count': 'جرد', 'Receipt': 'استلام', 'lines need an item. Pick one or leave them out.': 'أسطر تحتاج صنفاً. اختر صنفاً أو اتركها.', 'Could not read': 'تعذرت قراءة', 'Choose the location.': 'اختر الموقع.', 'Choose the supplier.': 'اختر المورد.', 'Pick an item and quantity for at least one line.': 'اختر صنفاً وكمية لسطر واحد على الأقل.', 'From team chat': 'من محادثة الفريق', 'Receipt order created. It needs approval before the goods can be received.': 'تم إنشاء أمر الاستلام. يحتاج اعتماداً قبل استلام البضاعة.', 'Done. The system is updated.': 'تم. تم تحديث النظام.', 'Sent for approval.': 'تم الإرسال للاعتماد.', 'Claude cannot read sheets on this device yet. Your message was posted for the team.': 'لا يستطيع Claude قراءة الشيتات على هذا الجهاز بعد. تم نشر رسالتك للفريق.', 'Reading photos is not available on this device. Your photo was posted for the team.': 'قراءة الصور غير متاحة على هذا الجهاز. تم نشر صورتك للفريق.', 'Claude was not allowed to read this. Press Allow when it asks, then send the photo again.': 'لم يُسمح لـ Claude بقراءة هذا. اضغط سماح عند الطلب ثم أرسل الصورة مرة أخرى.', 'Claude is busy. Try again in a minute.': 'Claude مشغول. حاول بعد دقيقة.', 'I could not read that clearly. Try a closer, brighter photo with the whole sheet in view.': 'لم أستطع قراءتها بوضوح. جرّب صورة أقرب وأكثر إضاءة تُظهر الشيت كاملاً.'};for(const k in N)if(!(k in AR))AR[k]=N[k]}
 {const N={'Backup and move data': 'نسخ احتياطي ونقل البيانات', 'Save a copy of all records (stock, purchases, sales, recipes, costs). User accounts and chat are not included.': 'احفظ نسخة من كل السجلات (المخزون والمشتريات والمبيعات والوصفات والتكاليف). حسابات المستخدمين والمحادثة غير مشمولة.', 'Export all data': 'تصدير كل البيانات', 'Import a backup…': 'استيراد نسخة احتياطية…', 'Import now': 'استورد الآن', 'Backup from': 'نسخة بتاريخ', 'records': 'سجل', 'Records with the same ID are overwritten.': 'السجلات بنفس المعرّف يتم استبدالها.', 'Backup saved': 'تم حفظ النسخة', 'Importing…': 'جارٍ الاستيراد…', 'Import finished': 'اكتمل الاستيراد', 'Import stopped': 'توقف الاستيراد', 'This is not a Froçaí ERP backup file.': 'هذا ليس ملف نسخة احتياطية لنظام فروساي.', 'Almost ready': 'اقتربنا', 'This site is not connected to its database yet. Open config.js and paste your Firebase settings (SETUP.md, step 2).': 'الموقع غير موصول بقاعدة البيانات بعد. افتح config.js والصق إعدادات Firebase (SETUP.md الخطوة 2).', 'Welcome back': 'أهلاً بعودتك', 'Unlock with Face ID, or sign in again.': 'افتح بـ Face ID أو سجّل الدخول مرة أخرى.', 'Use another account': 'استخدم حساباً آخر', 'Account switched off': 'الحساب موقوف', 'An Owner has deactivated this account.': 'قام المالك بإيقاف هذا الحساب.', 'You are the first person to sign in, so this account becomes the Owner. You can add the other users afterwards.': 'أنت أول من يسجّل الدخول، لذلك سيصبح هذا الحساب هو المالك. يمكنك إضافة باقي المستخدمين بعد ذلك.', 'Enter your name.': 'أدخل اسمك.', 'No access yet': 'لا يوجد وصول بعد', 'You are signed in as': 'أنت مسجّل باسم', 'Ask an Owner to add you in Users, then sign in again.': 'اطلب من المالك إضافتك في المستخدمين ثم سجّل الدخول مرة أخرى.', 'Sign out': 'تسجيل الخروج', 'Email': 'البريد الإلكتروني', 'Password': 'كلمة المرور', 'Forgot password': 'نسيت كلمة المرور', 'Enter your email and password.': 'أدخل بريدك الإلكتروني وكلمة المرور.', 'Type your email first.': 'اكتب بريدك الإلكتروني أولاً.', 'If this email has an account, a reset link is on its way.': 'إذا كان لهذا البريد حساب فسيصلك رابط إعادة التعيين.', 'Wrong email or password.': 'البريد الإلكتروني أو كلمة المرور غير صحيحة.', 'No connection. Check the internet and try again.': 'لا يوجد اتصال. تحقق من الإنترنت وحاول مرة أخرى.', 'This email already has an account. Use a different email.': 'هذا البريد لديه حساب بالفعل. استخدم بريداً آخر.', 'Something went wrong.': 'حدث خطأ ما.', 'Send reset email': 'إرسال رسالة إعادة التعيين', 'Send email': 'إرسال', 'Reset email sent to': 'تم إرسال رسالة إعادة التعيين إلى', 'Enter a name.': 'أدخل اسماً.', 'Enter a valid email address.': 'أدخل بريداً إلكترونياً صحيحاً.', 'This email is already used.': 'هذا البريد مستخدم بالفعل.', 'Who can sign in, and what they can do. Only an Owner can add users. Give new people their email and temporary password; they can change it themselves.': 'من يستطيع تسجيل الدخول وماذا يفعل. المالك فقط يضيف المستخدمين. أعطِ كل شخص جديد بريده وكلمة مرور مؤقتة ويمكنه تغييرها بنفسه.', 'You do not have permission for that.': 'ليس لديك صلاحية لذلك.', 'Temporary password': 'كلمة مرور مؤقتة'};for(const k in N)if(!(k in AR))AR[k]=N[k]}
+{const N={'Enter your username and password.': 'أدخل اسم المستخدم وكلمة المرور.', 'Username': 'اسم المستخدم', 'Type your username first.': 'اكتب اسم المستخدم أولاً.', 'Ask the Owner to reset your password.': 'اطلب من المالك إعادة تعيين كلمة المرور.', 'This user signs in with a username, so there is no reset email. Deactivate the user and add them again with a new username and password.': 'هذا المستخدم يدخل باسم مستخدم فلا توجد رسالة إعادة تعيين. أوقف المستخدم وأضفه من جديد باسم مستخدم وكلمة مرور جديدين.', 'Username: 3 to 30 letters, numbers, dot, dash or underscore, no spaces.': 'اسم المستخدم: من 3 إلى 30 حرفاً أو رقماً أو نقطة أو شرطة، بدون مسافات.', 'This username is already used.': 'اسم المستخدم مستخدم بالفعل.', 'Reset password': 'إعادة تعيين كلمة المرور'};for(const k in N)if(!(k in AR))AR[k]=N[k]}
 /* ===== Starter data (only when the user presses the button) and startup ===== */
 async function seedSample(){
  if(arr('items').length)return toast(t('Data already exists.'));
