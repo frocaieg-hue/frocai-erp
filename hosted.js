@@ -33,13 +33,18 @@ function load(){
  return loading}
 
 /* ---------- live listeners, started only after sign-in ---------- */
+const SCOPED={attendance:'uid',leaves:'uid'}; // staff may read only their own records in these collections
 function attach(s){
  if(s.unsub||!M||!window.__fbUser)return;
- const q=M.fs.collection(M.db,s.col);
- s.unsub=M.fs.onSnapshot(q,snap=>{s.cb({docs:snap.docs.map(d=>({id:d.id,data:()=>dec(d.data())}))})},
-  e=>{ // no permission for this collection (for example recipes for the operations team): treat it as empty
+ const me=window.__fbUser.uid;
+ const sub=(q,scoped)=>M.fs.onSnapshot(q,snap=>{s.cb({docs:snap.docs.map(d=>({id:d.id,data:()=>dec(d.data())}))})},
+  e=>{ // no permission: first try the "only mine" query, otherwise treat the collection as empty (for example recipes for the operations team)
    s.unsub=null;
-   if(e&&e.code==='permission-denied')s.cb({docs:[]});else if(s.err)s.err(e)})}
+   if(e&&e.code==='permission-denied'){
+    if(SCOPED[s.col]&&!scoped){s.unsub=sub(M.fs.query(M.fs.collection(M.db,s.col),M.fs.where(SCOPED[s.col],'==',me)),true);return}
+    s.cb({docs:[]})}
+   else if(s.err)s.err(e)});
+ s.unsub=sub(M.fs.collection(M.db,s.col),false)}
 function attachAll(){
  if(window.__fbUser)subs.forEach(attach);
  else subs.forEach(s=>{if(s.unsub){s.unsub();s.unsub=null}})}

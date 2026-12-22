@@ -30,15 +30,17 @@ service cloud.firestore {
     match /meta/{id} {
       allow get: if id == 'owner_claimed' && signedIn();
       allow read: if ok();
-      allow create: if (ok() && id != 'owner_claimed')
+      allow create: if (ok() && id != 'owner_claimed' && (id != 'attendance_cfg' || owner()))
         || (id == 'owner_claimed' && signedIn() && !exists(claimPath())
             && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
             && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner');
-      allow update, delete: if ok() && id != 'owner_claimed';
+      allow update, delete: if ok() && id != 'owner_claimed' && (id != 'attendance_cfg' || owner());
     }
 
     // Confidential: recipes and finance
     match /recipes/{id}  { allow read, write: if mgr(); }
+    match /sales/{id}    { allow read, write: if mgr(); }
+    match /imports/{id}  { allow read, write: if mgr(); }
     match /expenses/{id} { allow read, write: if mgr(); }
     match /payments/{id} { allow read: if mgr(); allow create: if ok(); allow update, delete: if mgr(); }
     match /invoices/{id} { allow read: if mgr(); allow create: if ok(); allow update, delete: if mgr(); }
@@ -47,6 +49,30 @@ service cloud.firestore {
     // The stock ledger only grows. Only an Owner can correct or remove entries.
     match /txns/{id} { allow read, create: if ok(); allow update, delete: if owner(); }
 
+    // Attendance and leave. Staff see only their own records; the Owner and Operations Manager see everyone's.
+    // A clock-in must carry a time within 5 minutes of the server clock, so a phone clock cannot backdate it.
+    match /attendance/{id} {
+      allow read: if mgr() || (ok() && resource.data.uid == request.auth.uid);
+      allow create: if mgr() || (ok() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.inMs > request.time.toMillis() - 300000
+        && request.resource.data.inMs < request.time.toMillis() + 300000);
+      allow update: if mgr() || (ok() && resource.data.uid == request.auth.uid && resource.data.out == ''
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['out', 'outMs', 'outLoc'])
+        && request.resource.data.outMs > request.time.toMillis() - 300000
+        && request.resource.data.outMs < request.time.toMillis() + 300000);
+      allow delete: if owner();
+    }
+    match /leaves/{id} {
+      allow read: if mgr() || (ok() && resource.data.uid == request.auth.uid);
+      allow create: if ok() && request.resource.data.uid == request.auth.uid
+        && (request.resource.data.status == 'pending' || owner());
+      allow update: if owner() || (mgr() && resource.data.uid != request.auth.uid)
+        || (ok() && resource.data.uid == request.auth.uid && resource.data.status == 'pending'
+            && request.resource.data.status == 'cancelled'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']));
+      allow delete: if owner();
+    }
+
     // Team chat and attached files
     match /chat/{id}  { allow read, create, update: if ok(); allow delete: if owner(); }
     match /files/{id} { allow read, create: if ok(); }
@@ -54,7 +80,7 @@ service cloud.firestore {
     // Everything else the team works with
     match /{col}/{id} {
       allow read, write: if ok() && col in ['items','locations','suppliers','pos','transfers',
-        'products','sales','waste','counts','prods','events','imports'];
+        'products','waste','counts','prods','events'];
     }
   }
 }
