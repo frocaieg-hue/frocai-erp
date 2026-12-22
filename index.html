@@ -810,7 +810,7 @@ function vIntegrations(){
    h('div',{class:'card'},h('h2',null,t('Starter data')),h('p',{class:'muted'},t('Sample data lets you try every screen. Its recipes and quantities are made-up placeholders, not your real recipes.')),
     h('div',{class:'actions'},btn('Load sample data',seedSample,'pri',arr('items').length>0),btn('Delete all data',wipeAll,'bad',CU.role!=='owner')),CU.role!=='owner'?h('p',{class:'muted'},t('Only an Owner can delete all data.')):null)));
 }
-function wipeAll(){modal(t('Delete all data'),h('p',null,t('This permanently deletes every item, movement, order, recipe, sale and record in this system for everyone. It cannot be undone.')),close=>[h('button',{class:'btn',onclick:close},t('Cancel')),h('button',{class:'btn bad',onclick:async()=>{close();toast(t('Deleting…'));for(const c of COLS){for(const id of Object.keys(S[c])){await del(c,id)}}toast(t('All data deleted'));render()}},t('Delete everything'))])}
+function wipeAll(){modal(t('Delete all data'),h('p',null,t('This permanently deletes every item, movement, order, recipe, sale and record in this system for everyone. It cannot be undone.')),close=>[h('button',{class:'btn',onclick:close},t('Cancel')),h('button',{class:'btn bad',onclick:async()=>{close();toast(t('Deleting…'));for(const c of COLS){if(c==='users'||c==='meta')continue;for(const id of Object.keys(S[c])){await del(c,id)}}toast(t('All data deleted'));render()}},t('Delete everything'))])}
 
 /* ---------- Shell ---------- */
 const VIEWS={attendance:vAttendance,chat:vChat,dashboard:vDashboard,stock:vStock,transfers:vTransfers,purchasing:vPurchasing,kitchen:vKitchen,recipes:vRecipes,sales:vSales,events:vEvents,finance:vFinance,waste:vWaste,audit:vAudit,integrations:vIntegrations,users:vUsers};
