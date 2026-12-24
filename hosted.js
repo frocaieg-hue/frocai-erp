@@ -58,7 +58,7 @@ function dbApi(){return{
   onSnapshot:(cb,err)=>{const s={col,cb,err,unsub:null};subs.push(s);attach(s)}}),
  /* used by the one-time data import */
  batchSet:async(col,docs,progress)=>{await load();
-  for(let i=0;i<docs.length;i+=400){const b=M.fs.writeBatch(M.db);docs.slice(i,i+400).forEach(d=>b.set(M.fs.doc(M.db,col,d.id),enc(d)));await b.commit();if(progress)progress(Math.min(docs.length,i+400),docs.length)}}
+  for(let i=0;i<docs.length;i+=400){const b=M.fs.writeBatch(M.db);docs.slice(i,i+400).forEach(d=>b.set(M.fs.doc(M.db,col,d.id),enc(d),{merge:true}));await b.commit();if(progress)progress(Math.min(docs.length,i+400),docs.length)}}
 }}
 
 /* ---------- files: small files are kept as documents in the database ---------- */
