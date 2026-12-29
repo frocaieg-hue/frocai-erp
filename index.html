@@ -323,7 +323,7 @@ function recipeBatchCost(r,seen,size,sf){seen=seen||[];size=size||'medium';sf=sf
  for(const l of r.lines||[]){if(!lineApplies(l,size))continue;const k=l.fx?1:sf;if(l.t==='r'){const sub=S.recipes[l.ref];s+=recipeUnitCost(sub,seen.concat(r.id))*l.qty*k}else s+=itemCost(l.ref)*l.qty*k}return s}
 function recipeUnitCost(r,seen){return r?recipeBatchCost(r,seen)/yieldFactor(r):0}
 const sizeFactor=(r,size)=>(r&&r.sizes&&r.sizes[size]!=null)?Number(r.sizes[size]):1;
-function productCost(p,size){const r=S.recipes[p.recipe];return r?recipeBatchCost(r,[],size,sizeFactor(r,size))/yieldFactor(r):0}
+function productCost(p,size){const r=S.recipes[p.recipe];if(!r&&p.item&&S.items[p.item])return itemCost(p.item)*(p.itemQty||1);return r?recipeBatchCost(r,[],size,sizeFactor(r,size))/yieldFactor(r):0}
 /* Ingredient use for `units` of a batch recipe's output. A sub-recipe that has its own stocked item is taken from that stock; otherwise it is expanded. */
 function consume(r,units,out,seen){seen=seen||[];if(!r||seen.includes(r.id))return out;const m=units/yieldFactor(r);
  for(const l of r.lines||[]){const a=l.qty*m;if(l.t==='r'){const sub=S.recipes[l.ref];if(sub&&sub.outItem)out[sub.outItem]=(out[sub.outItem]||0)+a;else consume(sub,a,out,seen.concat(r.id))}else out[l.ref]=(out[l.ref]||0)+a}return out}
@@ -674,7 +674,7 @@ function recipeForm(rc){const e=rc||{kind:'product',yield:1,loss:0,sizes:{medium
    await put('recipes',o);await logA(rc?'Recipe edited (v'+o.version+')':'Recipe created',v.name);render()},'Save',h('div',{style:'margin-top:12px'},ed));
 }
 function productForm(p){const e=p||{};const recs=[['','-']].concat(arr('recipes').filter(r=>r.kind==='product').map(r=>[r.id,r.name]));
- formModal(p?'Edit product':'New product',[{k:'name',label:'Product name',val:e.name,full:1},{k:'recipe',label:'Recipe',type:'select',opts:recs,val:e.recipe||'',raw:1},{k:'pm',label:'Medium price (EGP, excl. tax)',type:'number',val:e.pm},{k:'one',label:'Sizes',type:'select',opts:[['no','Medium and large'],['yes','One size only']],val:e.one?'yes':'no'},{k:'pl',label:'Large price (EGP, excl. tax)',type:'number',val:e.pl},{k:'foodics',label:'Foodics product ID (for mapping)',val:e.foodics}],
+ formModal(p?'Edit product':'New product',[{k:'name',label:'Product name',val:e.name,full:1},{k:'recipe',label:'Recipe',type:'select',opts:recs,val:e.recipe||'',raw:1},{k:'item',label:'Or: stock item sold as it is (no recipe)',type:'select',opts:[['','-']].concat(arr('items').filter(i=>!i.nostock).sort((a,b)=>a.name.localeCompare(b.name)).map(i=>[i.id,i.name+' ('+i.unit+')'])),val:e.item||'',raw:1},{k:'itemQty',label:'Quantity of that item per sale',type:'number',val:e.itemQty||1},{k:'pm',label:'Medium price (EGP, excl. tax)',type:'number',val:e.pm},{k:'one',label:'Sizes',type:'select',opts:[['no','Medium and large'],['yes','One size only']],val:e.one?'yes':'no'},{k:'pl',label:'Large price (EGP, excl. tax)',type:'number',val:e.pl},{k:'foodics',label:'Foodics product ID (for mapping)',val:e.foodics}],
   async v=>{if(!v.name)throw new Error(t('Enter the product name'));const one=v.one==='yes';await put('products',Object.assign({id:e.id},v,{one,pl:one?v.pm:v.pl}));await logA('Product saved',v.name);render()})}
 function vRecipes(){
  if(!can.recipes())return h('div',null,head('Recipes and costing'),h('div',{class:'note'},t('Recipes are confidential. Only the Operations Manager and Owners can open them.')));
@@ -682,7 +682,7 @@ function vRecipes(){
  const tgt=settings().foodCostTarget/100;let body;
  if(F.recTab==='products'){
   const rows=[];arr('products').forEach(p=>(p.one?['medium']:['medium','large']).forEach(sz=>rows.push({p,sz})));
-  body=table([{h:'Product',f:r=>r.p.name},{h:'Size',f:r=>t(r.p.one?'One size':r.sz==='medium'?'Medium':'Large')},{h:'Recipe',f:r=>S.recipes[r.p.recipe]?S.recipes[r.p.recipe].name:h('span',{class:'bad'},t('Not mapped'))},{h:'Cost / serving',num:1,f:r=>egp2(productCost(r.p,r.sz))},{h:'Price',num:1,f:r=>{const v=r.sz==='medium'?r.p.pm:r.p.pl;return v?egp(v):'-'}},{h:'Food cost %',num:1,f:r=>{const v=r.sz==='medium'?r.p.pm:r.p.pl;if(!v)return '-';const c=productCost(r.p,r.sz)/v;return h('b',{class:c<=tgt?'good':c<=tgt+.03?'warn':'bad'},pct(c))}},{h:'Margin / serving',num:1,f:r=>{const v=r.sz==='medium'?r.p.pm:r.p.pl;return v?egp2(v-productCost(r.p,r.sz)):'-'}},{h:'',f:r=>r.sz==='medium'?h('button',{class:'btn sm',onclick:()=>productForm(r.p)},t('Edit')):null}],rows);
+  body=table([{h:'Product',f:r=>r.p.name},{h:'Size',f:r=>t(r.p.one?'One size':r.sz==='medium'?'Medium':'Large')},{h:'Recipe',f:r=>S.recipes[r.p.recipe]?S.recipes[r.p.recipe].name:(r.p.item&&S.items[r.p.item]?t('Sold from stock')+': '+S.items[r.p.item].name+' x'+num(r.p.itemQty||1,3):h('span',{class:'bad'},t('Not mapped')))},{h:'Cost / serving',num:1,f:r=>egp2(productCost(r.p,r.sz))},{h:'Price',num:1,f:r=>{const v=r.sz==='medium'?r.p.pm:r.p.pl;return v?egp(v):'-'}},{h:'Food cost %',num:1,f:r=>{const v=r.sz==='medium'?r.p.pm:r.p.pl;if(!v)return '-';const c=productCost(r.p,r.sz)/v;return h('b',{class:c<=tgt?'good':c<=tgt+.03?'warn':'bad'},pct(c))}},{h:'Margin / serving',num:1,f:r=>{const v=r.sz==='medium'?r.p.pm:r.p.pl;return v?egp2(v-productCost(r.p,r.sz)):'-'}},{h:'',f:r=>r.sz==='medium'?h('button',{class:'btn sm',onclick:()=>productForm(r.p)},t('Edit')):null}],rows);
  }else{
   body=table([{h:'Recipe',f:r=>r.name},{h:'Type',f:r=>t(r.kind==='semi'?'Semi-finished':'Product')},{h:'Output',f:r=>r.outItem?itemName(r.outItem):'-'},{h:'Yield',num:1,f:r=>num(r.yield)},{h:'Loss',num:1,f:r=>num(r.loss)+'%'},{h:'Batch cost',num:1,f:r=>egp2(recipeBatchCost(r))},{h:'Cost / unit',num:1,f:r=>egp2(recipeUnitCost(r))},{h:'Version',num:1,f:r=>'v'+(r.version||1)},{h:'Updated',f:r=>r.updated||'-'},{h:'',f:r=>h('div',{class:'actions'},h('button',{class:'btn sm',onclick:()=>recipeForm(r)},t('Edit')),h('button',{class:'btn sm',onclick:()=>recipeView(r)},t('View')))}],arr('recipes').sort((a,b)=>a.name.localeCompare(b.name)));
  }
@@ -711,8 +711,8 @@ function importForm(){const br=branchLocs();const ta=h('textarea',{placeholder:'
 async function postConsumption(){
  const lines=arr('sales').filter(s=>!s.posted).sort((a,b)=>a.date.localeCompare(b.date));if(!lines.length)return toast(t('Everything is already posted.'));
  const plan=[],done=[],skip=[];
- for(const s of lines){const p=S.products[s.product];const r=p&&S.recipes[p.recipe];if(!r){skip.push(s);continue}
-  const use=consumeProduct(r,s.qty,s.size,{});let cost=0;
+ for(const s of lines){const p=S.products[s.product];const r=p&&S.recipes[p.recipe];if(!r&&!(p&&p.item&&S.items[p.item])){skip.push(s);continue}
+  const use=r?consumeProduct(r,s.qty,s.size,{}):{[p.item]:s.qty*(p.itemQty||1)};let cost=0;
   for(const item of Object.keys(use)){if(S.items[item]&&S.items[item].nostock){cost+=use[item]*itemCost(item);continue}const rows=planOut('SALE_CONSUMPTION',item,s.branch,use[item],{src:s.id,srcType:'sale',allowNeg:true,note:prodName(s.product)+' x'+s.qty+' '+s.date});rows.forEach(o=>cost+=-o.qty*(o.cost||itemCost(item)));plan.push(...rows)}
   s.cost=cost;done.push(s)}
  await commit(plan);for(const s of done){s.posted=true;await put('sales',s)}
@@ -1919,6 +1919,8 @@ Object.assign(AR,{'No home location':'بدون موقع رئيسي'});
 Object.assign(AR,{'Difference':'الفرق','Unit':'الوحدة'});
 
 Object.assign(AR,{'Date of check':'تاريخ الجرد','Last check':'آخر جرد','Counted':'المعدود','Check difference':'فرق الجرد','Sales not yet posted to stock':'مبيعات لم تُرحَّل للمخزون','Post them first (Sales page) so the system quantity already has the sold items taken out.':'رحّلها أولاً (صفحة المبيعات) ليخصم النظام الأصناف المباعة من الكمية.'});
+
+Object.assign(AR,{'Or: stock item sold as it is (no recipe)':'أو: صنف مخزون يُباع كما هو (بدون وصفة)','Quantity of that item per sale':'الكمية من الصنف لكل عملية بيع','Sold from stock':'يُباع من المخزون'});
 /* ===== Starter data (only when the user presses the button) and startup ===== */
 async function seedSample(){
  if(arr('items').length)return toast(t('Data already exists.'));
