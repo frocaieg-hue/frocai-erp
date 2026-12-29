@@ -479,7 +479,7 @@ function openingForm(){formModal('Opening balance',[{k:'loc',label:'Location',ty
  async v=>{if(!v.qty||v.qty<=0)throw new Error(t('Enter a quantity'));const x=mkTxn('OPENING_BALANCE',v.item,v.loc,v.qty,{cost:v.cost!=null?v.cost:itemCost(v.item),exp:v.exp,batch:v.exp?'OB-'+v.exp:'OB',srcType:'opening'});await commit([x]);await logA('Opening balance',itemName(v.item)+' '+v.qty+' @ '+locName(v.loc));render()})}
 function vStock(){
  const tabs=h('div',{class:'tabs'},[['balances','Balances'],['items','Item master'],['moves','Stock movements'],['batches','Batches and expiry']].map(x=>h('button',{'aria-pressed':F.stockTab===x[0],onclick:()=>{F.stockTab=x[0];render()}},t(x[1]))));
- const acts=[can.master()?btn('New item',()=>itemForm(),'pri'):null,can.master()?btn('Opening balance',openingForm):null];
+ const acts=[can.master()?btn('New item',()=>itemForm(),'pri'):null,can.master()?btn('Opening balance',openingForm):null,btn('New stock count',countForm)];
  let body;
  const locs=arr('locations').filter(l=>locSeen(l.id));
  if(F.stockTab==='balances'){
@@ -779,13 +779,18 @@ function wasteForm(){formModal('Record waste',[{k:'loc',label:'Location',type:'s
 async function wasteApprove(w){try{const rows=planOut('WASTE',w.item,w.loc,w.qty,{src:w.id,srcType:'waste',note:w.reason});w.cost=rows.reduce((a,o)=>a+(-o.qty*(o.cost||itemCost(w.item))),0);await commit(rows);w.status='approved';w.approvedBy=CU.name;await put('waste',w);await logA('Waste approved',itemName(w.item)+' '+w.qty);render()}catch(e){toast(e.message)}}
 function countForm(){
  const loc=h('select',null,locOpts(l=>l.type!=='in_transit').map(o=>h('option',{value:o[0]},o[1])));const holder=h('div',{style:'margin-top:10px'});let inputs=[];
- const draw=()=>{const items=arr('items').filter(i=>i.active!==false&&(qtyAt(i.id,loc.value)>0.0005||i.home===loc.value)).sort((a,b)=>a.name.localeCompare(b.name));inputs=items.map(i=>({i,sys:qtyAt(i.id,loc.value),inp:h('input',{type:'number',step:'any',min:'0','aria-label':i.name})}));
-  holder.replaceChildren(h('div',{class:'tw'},h('table',null,h('thead',null,h('tr',null,h('th',null,t('Item')),h('th',{class:'num'},t('System quantity')),h('th',{class:'num'},t('Counted quantity')))),h('tbody',null,inputs.map(x=>h('tr',null,h('td',null,x.i.name),h('td',{class:'num'},num(x.sys)+' '+x.i.unit),h('td',{class:'num'},x.inp)))))))};
- const tot=h('div',{class:'muted',style:'margin-top:6px'});const upd=()=>{if(!can.finance())return;const c={lines:inputs.filter(x=>x.inp.value!=='').map(x=>({item:x.i.id,sys:x.sys,counted:Number(x.inp.value)}))};const v=countVar(c);tot.textContent=t('Difference value')+': '+egp(v.abs)+' ('+t('Shortage value')+' '+egp(v.short)+', '+t('Extra value')+' '+egp(v.over)+') · '+t('Limit')+' '+egp(countLimit())};
- holder.addEventListener('input',upd);
- loc.addEventListener('change',()=>{draw();upd()});draw();
+ const tot=h('div',{class:'note',style:'margin-top:8px;font-weight:600'});
+ const val=x=>x.inp.value===''?null:Number(x.inp.value)*Number(x.sel.value);
+ const upd=()=>{let sh=0,ov=0,n=0;inputs.forEach(x=>{const v=val(x);const c=x.dc,k=x.dv;if(v==null||isNaN(v)){c.textContent='';k.textContent='';return}n++;const d=r3(v-x.sys);c.textContent=Math.abs(d)<0.0005?'0':(d>0?'+':'')+num(d,3)+' '+x.i.unit;c.className='num '+(d<-0.0005?'bad':d>0.0005?'good':'');const cs=itemCost(x.i.id);k.textContent=can.finance()?(Math.abs(d)<0.0005?'-':egp(d*cs)):'';if(d<0)sh+=-d*cs;else ov+=d*cs});
+  tot.textContent=n?(can.finance()?t('Difference value')+': '+egp(sh+ov)+' ('+t('Shortage value')+' '+egp(sh)+', '+t('Extra value')+' '+egp(ov)+') · '+t('Limit')+' '+egp(countLimit())+' · '+(sh+ov<=countLimit()?t('Within limit'):t('Over limit')):n+' '+t('Lines')):''};
+ const unitOpts=i=>{const o=[[1,i.unit]];if(i.unit==='kg')o.push([0.001,'g']);if(i.unit==='l')o.push([0.001,'ml']);if(i.punit&&i.punit!==i.unit&&i.conv>0&&i.conv!==1)o.push([i.conv,i.punit]);return o};
+ const draw=()=>{const items=arr('items').filter(i=>i.active!==false&&!i.nostock&&(qtyAt(i.id,loc.value)>0.0005||i.home===loc.value)).sort((a,b)=>a.name.localeCompare(b.name));
+  inputs=items.map(i=>{const x={i,sys:qtyAt(i.id,loc.value),inp:h('input',{type:'number',step:'any',min:'0','aria-label':i.name,oninput:upd}),dc:h('td',{class:'num'}),dv:h('td',{class:'num'})};
+   const o=unitOpts(i);x.sel=h('select',{onchange:upd,'aria-label':t('Unit')},o.map(u=>h('option',{value:u[0]},u[1])));return x});
+  holder.replaceChildren(h('div',{class:'tw'},h('table',null,h('thead',null,h('tr',null,[['Item'],['System quantity',1],['Counted quantity',1],['Unit'],['Difference',1],[can.finance()?'Difference value':'',1]].map(c=>h('th',{class:c[1]?'num':''},t(c[0]))))),h('tbody',null,inputs.map(x=>h('tr',null,h('td',null,x.i.name),h('td',{class:'num'},num(x.sys)+' '+x.i.unit),h('td',{class:'num'},x.inp),h('td',null,x.sel),x.dc,x.dv))))));upd()};
+ loc.addEventListener('change',draw);draw();
  modal(t('New stock count'),h('div',null,h('label',{class:'muted'},t('Location'),h('div',null,loc)),holder,tot,h('div',{class:'muted',style:'margin-top:6px'},t('Leave a line blank to skip it.'))),close=>[h('button',{class:'btn',onclick:close},t('Cancel')),h('button',{class:'btn pri',onclick:async()=>{
-  const lines=inputs.filter(x=>x.inp.value!=='').map(x=>({item:x.i.id,sys:x.sys,counted:Number(x.inp.value)}));if(!lines.length)return toast(t('Enter at least one counted quantity'));
+  const lines=inputs.filter(x=>x.inp.value!=='').map(x=>({item:x.i.id,sys:x.sys,counted:r3(val(x))}));if(!lines.length)return toast(t('Enter at least one counted quantity'));
   const cn={id:uid(),no:seqNo('SC','counts'),loc:loc.value,lines,status:'pending',by:CU.name,at:nowIso()};await put('counts',cn);await logA('Stock count submitted',locName(loc.value));close();if(isOwner())await countApprove(cn);else render()}},subLabel())])}
 function countVar(c){let sh=0,ov=0;(c.lines||[]).forEach(l=>{const d=r3(l.counted-l.sys),cs=l.cost!=null?l.cost:itemCost(l.item);if(d<-0.0005)sh+=-d*cs;else if(d>0.0005)ov+=d*cs});return{short:sh,over:ov,abs:sh+ov,net:ov-sh}}
 const countLimit=()=>{const v=settings().countLimit;return v==null?500:v};
@@ -1908,6 +1913,8 @@ AR['Marketing']='التسويق';
 Object.assign(AR,{'Shortage value':'قيمة العجز','Extra value':'قيمة الزيادة','Within limit':'ضمن الحد','Over limit':'تجاوز الحد','Difference value':'قيمة الفرق','Limit':'الحد','Stock count difference':'فرق الجرد','Stock count difference limit (EGP per count)':'حد فرق الجرد (جنيه لكل جرد)','No approved count in this period':'لا يوجد جرد معتمد في هذه الفترة','Latest count':'آخر جرد','Period total':'إجمالي الفترة'});
 
 Object.assign(AR,{'No home location':'بدون موقع رئيسي'});
+
+Object.assign(AR,{'Difference':'الفرق','Unit':'الوحدة'});
 /* ===== Starter data (only when the user presses the button) and startup ===== */
 async function seedSample(){
  if(arr('items').length)return toast(t('Data already exists.'));
