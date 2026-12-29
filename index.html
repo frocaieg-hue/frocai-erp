@@ -481,9 +481,21 @@ function itemForm(it){const e=it||{};
   async v=>{if(!v.name)throw new Error(t('Enter the item name'));const o=Object.assign({id:e.id,priceHist:e.priceHist||[]},v,{active:v.active!=='no',conv:v.conv||1});await put('items',o);await logA(it?'Item edited':'Item created',v.name);render()});}
 function openingForm(){formModal('Opening balance',[{k:'loc',label:'Location',type:'select',opts:locOpts(),raw:1},{k:'item',label:'Item',type:'select',opts:itemOpts(),raw:1},{k:'qty',label:'Quantity',type:'number'},{k:'cost',label:'Cost per unit (blank = item cost)',type:'number'},{k:'exp',label:'Expiry date (optional)',type:'date'}],
  async v=>{if(!v.qty||v.qty<=0)throw new Error(t('Enter a quantity'));const x=mkTxn('OPENING_BALANCE',v.item,v.loc,v.qty,{cost:v.cost!=null?v.cost:itemCost(v.item),exp:v.exp,batch:v.exp?'OB-'+v.exp:'OB',srcType:'opening'});await commit([x]);await logA('Opening balance',itemName(v.item)+' '+v.qty+' @ '+locName(v.loc));render()})}
+function stockInForm(){
+ const loc=h('select',null,locOpts(l=>l.type!=='in_transit').map(o=>h('option',{value:o[0],selected:o[0]==='loc_wh'||(S.locations[o[0]]&&S.locations[o[0]].type==='warehouse')},o[1])));
+ const q=h('input',{type:'search',placeholder:t('Search items')});let rows=[];const holder=h('div',{class:'tw'});
+ const unitOpts=i=>{const o=[[1,i.unit]];if(i.unit==='kg')o.push([0.001,'g']);if(i.unit==='l')o.push([0.001,'ml']);if(i.punit&&i.punit!==i.unit&&i.conv>0&&i.conv!==1)o.push([i.conv,i.punit]);return o};
+ rows=arr('items').filter(i=>i.active!==false&&!i.nostock).sort((a,b)=>a.name.localeCompare(b.name)).map(i=>({i,inp:h('input',{type:'number',step:'any',min:'0','aria-label':i.name}),sel:h('select',null,unitOpts(i).map(u=>h('option',{value:u[0]},u[1]))),exp:h('input',{type:'date',value:''}),tr:null}));
+ rows.forEach(r=>{r.tr=h('tr',null,h('td',null,r.i.name),h('td',null,r.inp),h('td',null,r.sel),h('td',null,r.exp))});
+ const draw=()=>{const f=q.value.toLowerCase();holder.replaceChildren(h('table',null,h('thead',null,h('tr',null,['Item','Quantity to add','Unit','Expiry date (optional)'].map(x=>h('th',null,t(x))))),h('tbody',null,rows.filter(r=>r.i.name.toLowerCase().includes(f)||r.inp.value!=='').map(r=>r.tr))))};
+ q.addEventListener('input',draw);draw();
+ modal(t('Add stock'),h('div',null,h('div',{class:'note'},t('Adds the quantities below to the location as opening stock. Use it for stock that is already on the shelf. For new deliveries use a purchase order.')),h('label',{class:'muted'},t('Location'),h('div',null,loc)),h('div',{class:'filters',style:'margin-top:8px'},q),holder),close=>[h('button',{class:'btn',onclick:close},t('Cancel')),h('button',{class:'btn pri',onclick:async()=>{
+  const plan=[];rows.forEach(r=>{if(r.inp.value==='')return;const n=Number(r.inp.value)*Number(r.sel.value);if(!(n>0))return;const ex=r.exp.value||(r.i.shelf?addDays(today(),r.i.shelf):'');plan.push(mkTxn('OPENING_BALANCE',r.i.id,loc.value,r3(n),{cost:itemCost(r.i.id),exp:ex,batch:ex?'OB-'+ex:'OB',srcType:'opening'}))});
+  if(!plan.length)return toast(t('Enter at least one quantity'));
+  try{await commit(plan);await logA('Stock added',plan.length+' items to '+locName(loc.value));close();render();toast(plan.length+' '+t('items added to stock'))}catch(e){buildIx();toast(e.message||String(e))}}},t('Add to stock'))])}
 function vStock(){
  const tabs=h('div',{class:'tabs'},[['balances','Balances'],['items','Item master'],['moves','Stock movements'],['batches','Batches and expiry']].map(x=>h('button',{'aria-pressed':F.stockTab===x[0],onclick:()=>{F.stockTab=x[0];render()}},t(x[1]))));
- const acts=[can.master()?btn('New item',()=>itemForm(),'pri'):null,can.master()?btn('Opening balance',openingForm):null,btn('New stock count',countForm)];
+ const acts=[can.master()?btn('New item',()=>itemForm(),'pri'):null,can.master()?btn('Opening balance',openingForm):null,can.master()?btn('Add stock',stockInForm,'pri'):null,btn('New stock count',countForm)];
  let body;
  const locs=arr('locations').filter(l=>locSeen(l.id));
  if(F.stockTab==='balances'){
@@ -1943,6 +1955,8 @@ Object.assign(AR,{'Or: stock item sold as it is (no recipe)':'أو: صنف مخ�
 Object.assign(AR,{'Delete order':'حذف الأمر','Delete purchase order':'حذف أمر الشراء','The order is removed.':'يتم حذف الأمر.','stock receipt lines are removed, so the received quantities leave stock.':'بنود استلام المخزون تُحذف، فتخرج الكميات المستلمة من المخزون.','payments and':'دفعات و','linked invoices are removed.':'فواتير مرتبطة تُحذف.','Some of the received goods were already used or moved, so stock for these items may go negative:':'بعض البضاعة المستلمة استُخدمت أو نُقلت، فقد يصبح مخزون هذه الأصناف بالسالب:','This cannot be undone. Only owners can do this. It is recorded in the audit log.':'لا يمكن التراجع. للمالكين فقط. يُسجَّل في سجل العمليات.','Order deleted':'تم حذف الأمر','Delete':'حذف'});
 
 Object.assign(AR,{'Line value (EGP)':'قيمة البند (جنيه)','Price per unit':'السعر للوحدة','Order total':'إجمالي الأمر','Date of purchase':'تاريخ الشراء','Quantity (in the unit shown)':'الكمية (بالوحدة الظاهرة)','Items: quantity and the value you paid for it (not the price per kg)':'الأصناف: الكمية والقيمة المدفوعة لها (وليس سعر الكيلو)'});
+
+Object.assign(AR,{'Add stock':'إضافة مخزون','Quantity to add':'الكمية المضافة','Add to stock':'أضف إلى المخزون','Enter at least one quantity':'أدخل كمية واحدة على الأقل','items added to stock':'أصناف أُضيفت للمخزون','Adds the quantities below to the location as opening stock. Use it for stock that is already on the shelf. For new deliveries use a purchase order.':'يضيف الكميات أدناه إلى الموقع كرصيد افتتاحي. استخدمه للمخزون الموجود فعلاً. للتوريدات الجديدة استخدم أمر شراء.'});
 /* ===== Starter data (only when the user presses the button) and startup ===== */
 async function seedSample(){
  if(arr('items').length)return toast(t('Data already exists.'));
