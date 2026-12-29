@@ -599,6 +599,19 @@ function poReceive(po){
    const delta=poTotal(po,'recv')-before;if(delta>0.005&&(po.pay==='petty'||po.pay==='bank'))await put('payments',{id:uid(),supplier:po.supplier,po:po.id,amount:Math.round(delta*100)/100,date:today(),method:po.pay,ref:po.no,by:CU.name});
    const done=po.lines.every(l=>(l.recv||0)+(l.rej||0)>=l.qty-0.0005);po.status=done?'received':'partial';po.receivedBy=CU.name;await put('pos',po);await logA('Goods received',po.no);close();render()}catch(e){buildIx();toast(e.message||String(e))}}},t('Post receipt'))]);
 }
+
+function poDelete(p){
+ const tx=arr('txns').filter(x=>x.src===p.id&&x.srcType==='purchase'),pays=arr('payments').filter(x=>x.po===p.id),invs=arr('invoices').filter(x=>x.po===p.id);
+ const used=tx.filter(x=>{const L=Object.values(IX.lots).find(l=>l.item===x.item&&l.loc===x.loc&&l.batch===x.batch);return L&&L.qty<x.qty-0.0005});
+ const body=h('div',null,h('p',null,t('Delete order')+' '+p.no+' · '+supName(p.supplier)+' · '+egp(poTotal(p))),
+  h('ul',null,h('li',null,t('The order is removed.')),h('li',null,tx.length+' '+t('stock receipt lines are removed, so the received quantities leave stock.')),h('li',null,pays.length+' '+t('payments and')+' '+invs.length+' '+t('linked invoices are removed.'))),
+  used.length?h('div',{class:'note'},t('Some of the received goods were already used or moved, so stock for these items may go negative:')+' '+[...new Set(used.map(x=>itemName(x.item)))].join(', ')):null,
+  h('div',{class:'note'},t('This cannot be undone. Only owners can do this. It is recorded in the audit log.')));
+ modal(t('Delete purchase order'),body,close=>[h('button',{class:'btn',onclick:close},t('Cancel')),h('button',{class:'btn bad',onclick:async()=>{
+  try{for(const x of tx)await del('txns',x.id);for(const x of pays)await del('payments',x.id);for(const x of invs)await del('invoices',x.id);
+   for(const l of p.lines){const it=S.items[l.item];if(!it||!(it.priceHist||[]).length)continue;const hs=it.priceHist.slice();let k=-1;for(let j=hs.length-1;j>=0;j--)if(hs[j].supplier===p.supplier&&hs[j].price===l.price){k=j;break}
+    if(k>=0&&(l.recv||0)>0){const gone=hs.splice(k,1)[0];it.priceHist=hs;if(Math.abs((it.cost||0)-gone.unitCost)<0.0005&&hs.length)it.cost=hs[hs.length-1].unitCost;await put('items',it)}}
+   await del('pos',p.id);buildIx();await logA('PO deleted',p.no+' '+supName(p.supplier)+' '+egp(poTotal(p)));close();render();toast(t('Order deleted'))}catch(e){buildIx();toast(e.message||String(e))}}},t('Delete order'))])}
 function payForm(s){formModal('Record payment',[{k:'amount',label:'Amount (EGP)',type:'number'},{k:'date',label:'Date',type:'date',val:today()},{k:'method',label:'Paid from',type:'select',opts:PAY_SRC.filter(o=>o[0]!=='pending').map(o=>[o[0],o[1]]),val:'bank'},{k:'ref',label:'Reference',val:''}],async v=>{if(!v.amount||v.amount<=0)throw new Error(t('Enter an amount'));await put('payments',{id:uid(),supplier:s.id,amount:v.amount,method:v.method,date:v.date,ref:v.ref,by:CU.name});await logA('Supplier payment',s.name+' '+v.amount);render()})}
 function vPurchasing(){
  const tabs=h('div',{class:'tabs'},[['orders','Purchase orders'],['suppliers','Suppliers and balances'],['invoices','Invoices'],['prices','Price history']].map(x=>h('button',{'aria-pressed':F.poTab===x[0],onclick:()=>{F.poTab=x[0];render()}},t(x[1]))));
@@ -609,6 +622,7 @@ function vPurchasing(){
    if(p.status==='pending'&&can.approve()){a.push(h('button',{class:'btn sm dark',onclick:async()=>{p.status='approved';p.approvedBy=CU.name;await put('pos',p);await logA('PO approved',p.no);render()}},t('Approve')),h('button',{class:'btn sm bad',onclick:async()=>{p.status='cancelled';await put('pos',p);await logA('PO rejected',p.no);render()}},t('Reject')))}
    if(p.status==='approved'||p.status==='partial')a.push(h('button',{class:'btn sm pri',onclick:()=>poReceive(p)},t('Receive')));
    if(p.status==='partial')a.push(h('button',{class:'btn sm',onclick:async()=>{p.status='received';await put('pos',p);render()}},t('Close order')));
+   if(isOwner())a.push(h('button',{class:'btn sm bad',onclick:()=>poDelete(p)},t('Delete')));
    return h('div',{class:'actions'},a)}}],arr('pos').sort(byDate));
  }else if(F.poTab==='invoices'){
   body=invoicesTab();
@@ -1921,6 +1935,8 @@ Object.assign(AR,{'Difference':'الفرق','Unit':'الوحدة'});
 Object.assign(AR,{'Date of check':'تاريخ الجرد','Last check':'آخر جرد','Counted':'المعدود','Check difference':'فرق الجرد','Sales not yet posted to stock':'مبيعات لم تُرحَّل للمخزون','Post them first (Sales page) so the system quantity already has the sold items taken out.':'رحّلها أولاً (صفحة المبيعات) ليخصم النظام الأصناف المباعة من الكمية.'});
 
 Object.assign(AR,{'Or: stock item sold as it is (no recipe)':'أو: صنف مخزون يُباع كما هو (بدون وصفة)','Quantity of that item per sale':'الكمية من الصنف لكل عملية بيع','Sold from stock':'يُباع من المخزون'});
+
+Object.assign(AR,{'Delete order':'حذف الأمر','Delete purchase order':'حذف أمر الشراء','The order is removed.':'يتم حذف الأمر.','stock receipt lines are removed, so the received quantities leave stock.':'بنود استلام المخزون تُحذف، فتخرج الكميات المستلمة من المخزون.','payments and':'دفعات و','linked invoices are removed.':'فواتير مرتبطة تُحذف.','Some of the received goods were already used or moved, so stock for these items may go negative:':'بعض البضاعة المستلمة استُخدمت أو نُقلت، فقد يصبح مخزون هذه الأصناف بالسالب:','This cannot be undone. Only owners can do this. It is recorded in the audit log.':'لا يمكن التراجع. للمالكين فقط. يُسجَّل في سجل العمليات.','Order deleted':'تم حذف الأمر','Delete':'حذف'});
 /* ===== Starter data (only when the user presses the button) and startup ===== */
 async function seedSample(){
  if(arr('items').length)return toast(t('Data already exists.'));
