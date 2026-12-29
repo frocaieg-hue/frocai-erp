@@ -364,16 +364,20 @@ function itemOpts(filter){return arr('items').filter(i=>i.active!==false&&(!filt
 function linesEditor(o){const rows=h('div',{class:'lines'});const list=[];
  const add=(v)=>{v=v||{};const sel=h('select',null,(o.opts()).map(x=>h('option',{value:x[0],selected:x[0]===v.ref},x[1])));
   const q=h('input',{type:'number',step:'any',min:'0',value:v.qty!=null?v.qty:'',placeholder:t(o.qtyLabel||'Quantity'),'aria-label':t(o.qtyLabel||'Quantity')});
-  const p=o.price?h('input',{type:'number',step:'any',min:'0',value:v.price!=null?v.price:'',placeholder:t('Price'),'aria-label':t('Price')}):null;
+  const lbl=o.total?'Line value (EGP)':'Price';
+  const p=o.price?h('input',{type:'number',step:'any',min:'0',value:v.price!=null?(o.total&&v.qty?Math.round(v.price*v.qty*100)/100:v.price):'',placeholder:t(lbl),'aria-label':t(lbl)}):null;
   const hint=o.hint?h('span',{class:'muted'},''):null;
+  const unitHint=o.total?h('span',{class:'muted',style:'font-size:12px'},''):null;
   const szs=o.sizing?h('select',{'aria-label':t('Applies to')},[['','Both sizes'],['medium','Medium only'],['large','Large only']].map(x=>h('option',{value:x[0],selected:x[0]===(v.sz||'')},t(x[1])))):null;
   const fxc=o.sizing?h('input',{type:'checkbox',checked:v.fx?true:null,id:'fx'+uid(),'aria-label':t('Fixed per cup')}):null;
-  const upd=()=>{if(hint)hint.textContent=o.hint(sel.value)};sel.addEventListener('change',upd);upd();
-  const row=h('div',{class:'lrow'},sel,q,p,szs,fxc?h('label',{class:'muted',style:'font-size:12px;display:flex;gap:4px;align-items:center'},fxc,t('Fixed per cup')):null,hint,h('button',{class:'btn sm bad',type:'button',onclick:()=>{row.remove();list.splice(list.indexOf(ent),1)},'aria-label':t('Remove')},'×'));
+  const upd=()=>{if(hint)hint.textContent=o.hint(sel.value)};sel.addEventListener('change',()=>{upd();if(o.onItem)o.onItem(sel.value)});upd();
+  const calc=()=>{if(unitHint){const qq=Number(q.value),vv=Number(p.value);unitHint.textContent=qq>0&&vv>0?t('Price per unit')+': '+egp2(vv/qq):''}if(o.onChange)o.onChange()};
+  q.addEventListener('input',calc);if(p)p.addEventListener('input',calc);calc();
+  const row=h('div',{class:'lrow'},sel,q,p,unitHint,szs,fxc?h('label',{class:'muted',style:'font-size:12px;display:flex;gap:4px;align-items:center'},fxc,t('Fixed per cup')):null,hint,h('button',{class:'btn sm bad',type:'button',onclick:()=>{row.remove();list.splice(list.indexOf(ent),1)},'aria-label':t('Remove')},'×'));
   const ent={sel,q,p,szs,fxc};list.push(ent);rows.append(row)};
  (o.rows&&o.rows.length?o.rows:[{}]).forEach(add);
  const box=h('div',null,h('div',{class:'muted',style:'font-size:13px;font-weight:600'},t(o.label||'Items')),rows,h('button',{class:'btn sm',type:'button',style:'margin-top:8px',onclick:()=>add()},'+ '+t('Add line')));
- box.get=()=>list.map(e=>({ref:e.sel.value,qty:Number(e.q.value)||0,price:e.p?Number(e.p.value)||0:undefined,sz:e.szs?e.szs.value:undefined,fx:e.fxc?e.fxc.checked:undefined})).filter(l=>l.qty>0);return box}
+ box.get=()=>list.map(e=>({ref:e.sel.value,qty:Number(e.q.value)||0,price:e.p?(o.total?(Number(e.q.value)>0?(Number(e.p.value)||0)/Number(e.q.value):0):Number(e.p.value)||0):undefined,value:e.p?Number(e.p.value)||0:undefined,sz:e.szs?e.szs.value:undefined,fx:e.fxc?e.fxc.checked:undefined})).filter(l=>l.qty>0);return box}
 function setLang(l){LANG=l;try{localStorage.setItem('frocai_lang',l)}catch(e){}document.documentElement.lang=l;document.documentElement.dir=l==='ar'?'rtl':'ltr';render()}
 /* web app manifest (home screen icon) */
 if(!window.HOSTED)try{const ic=(sz,b)=>({src:'data:image/png;base64,'+b,sizes:sz,type:'image/png',purpose:'any'});
@@ -572,14 +576,14 @@ function poInvForm(po){const inp=fileInput();formModal('Invoice and payment for 
 function poForm(){
  const sup=h('select',null,[h('option',{value:''},'-')].concat(arr('suppliers').map(s=>h('option',{value:s.id},s.name))));
  const loc=h('select',null,locOpts().map(o=>h('option',{value:o[0]},o[1])));
- const exp=h('input',{type:'date',value:addDays(today(),2)});
- const ed=linesEditor({label:'Items to order (price per purchase unit)',opts:()=>arr('items').filter(i=>i.active!==false).sort((a,b)=>a.name.localeCompare(b.name)).map(i=>[i.id,i.name+' ('+i.punit+')']),price:1,qtyLabel:'Quantity',hint:id=>{const i=S.items[id];return i?t('1 unit = ')+num(i.conv)+' '+i.unit+' · '+t('last')+' '+egp2(i.cost*i.conv):''}});
+ const exp=h('input',{type:'date',value:addDays(today(),2)});const pdate=h('input',{type:'date',value:today()});const totEl=h('div',{style:'margin-top:8px;font-weight:700'});let ed;
+ ed=linesEditor({label:'Items: quantity and the value you paid for it (not the price per kg)',opts:()=>arr('items').filter(i=>i.active!==false).sort((a,b)=>a.name.localeCompare(b.name)).map(i=>[i.id,i.name+' ('+i.punit+')']),price:1,total:1,onItem:id=>{const i=S.items[id];if(i&&i.supplier&&!sup.value&&S.suppliers[i.supplier])sup.value=i.supplier},onChange:()=>{if(typeof totEl!=='undefined'&&ed)totEl.textContent=t('Order total')+': '+egp(ed.get().reduce((s,l)=>s+(l.value||0),0))},qtyLabel:'Quantity (in the unit shown)',hint:id=>{const i=S.items[id];return i?t('1 unit = ')+num(i.conv)+' '+i.unit+' · '+t('last')+' '+egp2(i.cost*i.conv):''}});
  const pay=h('select',null,PAY_SRC.map(o=>h('option',{value:o[0]},t(o[1]))));const inp=fileInput();const invNo=h('input',{placeholder:t('Invoice number')});
  const save=async(st,close)=>{const lines=ed.get();if(!sup.value)return toast(t('Choose a supplier'));if(!lines.length)return toast(t('Add at least one item'));
   let up=null;try{up=await uploadPicked(inp)}catch(e){return toast(e.message)}
-  const po={id:uid(),no:seqNo('PO','pos'),pay:pay.value,invNo:invNo.value,inv:up,supplier:sup.value,loc:loc.value,expected:exp.value,status:(st==='pending'&&isOwner())?'approved':st,approvedBy:(st==='pending'&&isOwner())?CU.name:undefined,by:CU.name,at:nowIso(),lines:lines.map(l=>({item:l.ref,qty:l.qty,price:l.price||Math.round(itemCost(l.ref)*(S.items[l.ref].conv||1)*100)/100,recv:0,rej:0}))};
+  const po={id:uid(),no:seqNo('PO','pos'),pay:pay.value,invNo:invNo.value,inv:up,supplier:sup.value,loc:loc.value,expected:exp.value,status:(st==='pending'&&isOwner())?'approved':st,approvedBy:(st==='pending'&&isOwner())?CU.name:undefined,by:CU.name,at:nowIso(),date:pdate.value||today(),lines:lines.map(l=>({item:l.ref,qty:l.qty,price:l.price?l.price:Math.round(itemCost(l.ref)*(S.items[l.ref].conv||1)*100)/100,recv:0,rej:0}))};
   await put('pos',po);await logA('Purchase order '+(st==='draft'?'drafted':isOwner()?'created (owner, auto-approved)':'submitted'),po.no);close();render()};
- modal(t('New purchase order'),h('div',null,h('div',{class:'frm'},h('label',null,t('Supplier'),sup),h('label',null,t('Deliver to'),loc),h('label',null,t('Expected date'),exp),h('label',null,t('Payment source'),pay),h('label',null,t('Supplier invoice number'),invNo),fileField(inp,'Attach supplier invoice (photo or PDF) for approval')),h('div',{class:'sep'}),ed),close=>[h('button',{class:'btn',onclick:close},t('Cancel')),h('button',{class:'btn',onclick:()=>save('draft',close)},t('Save draft')),h('button',{class:'btn pri',onclick:()=>save('pending',close)},subLabel())]);
+ modal(t('New purchase order'),h('div',null,h('div',{class:'frm'},h('label',null,t('Supplier'),sup),h('label',null,t('Deliver to'),loc),h('label',null,t('Date of purchase'),pdate),h('label',null,t('Expected date'),exp),h('label',null,t('Payment source'),pay),h('label',null,t('Supplier invoice number'),invNo),fileField(inp,'Attach supplier invoice (photo or PDF) for approval')),h('div',{class:'sep'}),ed,totEl),close=>[h('button',{class:'btn',onclick:close},t('Cancel')),h('button',{class:'btn',onclick:()=>save('draft',close)},t('Save draft')),h('button',{class:'btn pri',onclick:()=>save('pending',close)},subLabel())]);
 }
 function poReceive(po){
  const rows=po.lines.map(l=>{const rem=Math.max(0,l.qty-(l.recv||0)-(l.rej||0));const it=S.items[l.item];
@@ -592,7 +596,7 @@ function poReceive(po){
    rows.forEach((r,i)=>{const a=Number(r.acc.value)||0,j=Number(r.rej.value)||0;if(a<0||j<0)throw new Error(t('Quantities cannot be negative'));
     if(a+j>0){const it=S.items[r.l.item];const conv=it.conv||1;const unitCost=r.l.price/conv;const batch='B'+day+'-'+(i+1)+uid().slice(-2).toUpperCase();
      if(a>0){plan.push(mkTxn('PURCHASE_RECEIPT',it.id,r.to.value,a*conv,{batch,exp:r.exp.value,cost:unitCost,src:po.id,srcType:'purchase',note:po.no}));
-      it.cost=unitCost;it.priceHist=(it.priceHist||[]).concat([{date:today(),supplier:po.supplier,price:r.l.price,unitCost}]).slice(-40)}
+      it.cost=unitCost;it.priceHist=(it.priceHist||[]).concat([{date:po.date||today(),supplier:po.supplier,price:r.l.price,unitCost}]).slice(-40)}
      r.l.recv=(r.l.recv||0)+a;r.l.rej=(r.l.rej||0)+j}});
    if(!plan.length&&!rows.some(r=>Number(r.rej.value)>0))throw new Error(t('Enter a received quantity'));
    await commit(plan);for(const x of plan)await put('items',S.items[x.item]);
@@ -1937,6 +1941,8 @@ Object.assign(AR,{'Date of check':'تاريخ الجرد','Last check':'آخر �
 Object.assign(AR,{'Or: stock item sold as it is (no recipe)':'أو: صنف مخزون يُباع كما هو (بدون وصفة)','Quantity of that item per sale':'الكمية من الصنف لكل عملية بيع','Sold from stock':'يُباع من المخزون'});
 
 Object.assign(AR,{'Delete order':'حذف الأمر','Delete purchase order':'حذف أمر الشراء','The order is removed.':'يتم حذف الأمر.','stock receipt lines are removed, so the received quantities leave stock.':'بنود استلام المخزون تُحذف، فتخرج الكميات المستلمة من المخزون.','payments and':'دفعات و','linked invoices are removed.':'فواتير مرتبطة تُحذف.','Some of the received goods were already used or moved, so stock for these items may go negative:':'بعض البضاعة المستلمة استُخدمت أو نُقلت، فقد يصبح مخزون هذه الأصناف بالسالب:','This cannot be undone. Only owners can do this. It is recorded in the audit log.':'لا يمكن التراجع. للمالكين فقط. يُسجَّل في سجل العمليات.','Order deleted':'تم حذف الأمر','Delete':'حذف'});
+
+Object.assign(AR,{'Line value (EGP)':'قيمة البند (جنيه)','Price per unit':'السعر للوحدة','Order total':'إجمالي الأمر','Date of purchase':'تاريخ الشراء','Quantity (in the unit shown)':'الكمية (بالوحدة الظاهرة)','Items: quantity and the value you paid for it (not the price per kg)':'الأصناف: الكمية والقيمة المدفوعة لها (وليس سعر الكيلو)'});
 /* ===== Starter data (only when the user presses the button) and startup ===== */
 async function seedSample(){
  if(arr('items').length)return toast(t('Data already exists.'));
